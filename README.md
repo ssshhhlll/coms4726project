@@ -26,7 +26,12 @@ The project has two parts:
 │   ├── logs/
 │   └── reproduction_figures/
 └── extension/                          # Part 2: LLM + LinUCB on AG News
-
+    ├── 01_ag_news_llm_scoring.py       #   Colab export for scoring and evaluation
+    ├── ag_news_qwen25_05b_*.csv        #   Cached Qwen scores
+    ├── ag_news_disjoint_3000_*.csv     #   Article order, scores, rewards, and summary
+    ├── ag_news_fresh_1000_*.csv        #   Held-out rewards and summary
+    ├── ag_news_*_five_shuffles_*.csv   #   Results across five article orders
+    └── ag_news_7600_cumulative_accuracy.pdf
 ```
 
 ## Setup
@@ -98,27 +103,39 @@ The conventional baselines match the published values closely; NB2 and NB3 do no
 
 ## Part 2: LLM + LinUCB on AG News
 
-`ag_news_extension/01_ag_news_llm_scoring.py` was exported from a Google Colab notebook and is meant to be run there, cell by cell. Before running it, change `project_dir` / `results_dir` near the top of each section to your own Google Drive folder.
+This extension uses Qwen2.5-0.5B-Instruct to score the four AG News topics. LinUCB learns a correction to those scores from bandit feedback and adds an exploration bonus.
 
-It contains, in order:
+### Running the experiments
 
-1. Qwen2.5-0.5B-Instruct scoring with an A-D prompt (abandoned: the model always answers "A") and with the final one-question-per-label Yes/No prompt.
-2. LLM-only, LinUCB, LLM + LinUCB and an AG News adaptation of NB2 on a 100-article development pilot, including the correction-weight and exploration ablations.
-3. The 1,000-article held-out evaluation (pilot articles excluded), over five article orders.
-4. The full 7,600-article test-split evaluation, over five article orders.
+[01_ag_news_llm_scoring.py](extension/01_ag_news_llm_scoring.py) was exported from a Google Colab notebook. Run the relevant sections cell by cell in Colab. Mount Google Drive and set `project_dir` to your project folder. The first section uses `project_dir / "llm_scores"` for its CSVs. If you use the cached scores, copy them from `extension/` into that Drive folder and point the later `score_dir` and `results_dir` assignments there as well.
 
-The cached scores in `ag_news_extension/scores/` let you skip step 1 and rerun every policy comparison on CPU.
+The script covers:
 
-Key settings: 128-dimensional L2-normalized hashed text features plus an intercept, exploration α = 0.5, correction weight w = 0.5, article-order seeds 101-105, bandit internal seed 42.
+1. Qwen scoring with an initial A–D prompt and the final Yes/No prompt, which asks one question per topic. The initial prompt always returned “A” in the pilot.
+2. A 100-article development pilot comparing LLM-only, LinUCB, LLM + LinUCB, and an AG News adaptation of NB2, with experiments varying the correction weight and exploration bonus.
+3. A 1,000-article held-out evaluation across five article orders, excluding the pilot articles.
+4. A separate 3,000-article evaluation that excludes both the pilot and the original held-out sample. See the [3,000-article summary](extension/ag_news_disjoint_3000_summary.csv).
+5. A full evaluation on all 7,600 test articles across five article orders.
 
-### Results on the full AG News test split (7,600 articles, five orders)
+To rerun the full-test comparison on CPU, use the [cached scores for all 7,600 articles](extension/ag_news_qwen25_05b_yesno_test_full_n7600.csv) and start at the full-test evaluation section.
 
-| Method | Overall accuracy % | Range | Last 1,000 rounds % |
-|---|---|---|---|
-| LLM-only | 82.5 | 82.5-82.5 | 82.4 |
-| LinUCB | 51.7 | 51.2-52.2 | 54.8 |
-| LLM + LinUCB | 73.8 | 73.3-74.1 | 75.7 |
-| NB2 | 24.7 | 24.4-25.0 | 23.9 |
+The full-test comparison uses 128-dimensional L2-normalized hashed text features plus an intercept, exploration α = 0.5, and correction weight w = 0.5. The article-order seeds are 101–105, and the bandit seed is 42.
+
+### Results on the full AG News test split
+
+The overall and final-window accuracies are means across five article orders. The range shows the minimum and maximum overall accuracy across those orders.
+
+| Method | Overall accuracy (%) | Range (%) | Last 1,000 rounds (%) |
+|---|---:|---:|---:|
+| LLM-only | 82.5 | 82.5–82.5 | 82.4 |
+| LinUCB | 51.7 | 51.2–52.2 | 54.8 |
+| LLM + LinUCB | 73.8 | 73.3–74.1 | 75.7 |
+| NB2 | 24.7 | 24.4–25.0 | 23.9 |
+
+LLM-only achieved the highest overall accuracy. Adding the LLM scores to LinUCB raised overall accuracy from 51.7% to 73.8%.
+
+[Summary CSV](extension/ag_news_7600_five_shuffles_summary.csv) · [Per-round rewards](extension/ag_news_7600_five_shuffles_round_rewards.csv) · [Cumulative accuracy plot](extension/ag_news_7600_cumulative_accuracy.pdf)
+
 
 ## References
 
