@@ -61,7 +61,7 @@ On Windows PowerShell, set the variables first, for example `$env:ROUNDS=2500000
 
 - `WORKERS` sets the number of parallel processes. We ran the neural experiments on a 32-vCPU and the baselines and diagnostics on a 64-vCPU Google Cloud machine; the full runs take many hours on a laptop.
 - Runs are checkpointed per seed, so an interrupted run resumes where it stopped.
-- The scripts write to a folder named after a hash of the configuration (for example `checkpoints/323ed073f9a3a0f1/`). In this repository those folders were renamed for readability:
+- The scripts write to a folder named after a hash of the configuration (for example `checkpoints/323ed073f9a3a0f1/`):
 
 | Folder in this repository | Contents |
 |---|---|
