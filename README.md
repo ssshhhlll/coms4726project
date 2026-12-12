@@ -1,145 +1,91 @@
-# LLM Priors for Contextual Bandits
+# Mutian Li (ml5308) and Chenchen Ma (cm4671): Neural Bandit++ extension
 
-Code and results for **"LLM Priors for Contextual Bandits: A NeuralBandit Reproduction and an LLM + LinUCB Extension"** (COMS W4726 final project, Columbia University).
+**Course:** Deep Learning for Data Science
 
-Mutian Li (ml5308@columbia.edu), Chenchen Ma (cm4671@columbia.edu)
+**Base paper:** NeuralBandit (Allesiardo, Féraud & Bouneffouf, ICONIP 2014)
 
-The project has two parts:
+## 1. Summary
 
-1. **Reproduction** of NeuralBandit (Allesiardo, Féraud and Bouneffouf, ICONIP 2014) on the UCI Forest Covertype dataset: NB1, NB2, NB3 and the baselines Banditron, LinUCB and CTS, in stationary and drifting settings, 2.5 million rounds × 10 seeds.
-2. **Extension**: LLM + LinUCB on AG News. A frozen Qwen2.5-0.5B-Instruct model scores each topic, and LinUCB learns a residual correction on top of those scores with an uncertainty bonus.
+We reproduce NeuralBandit on Forest Covertype and propose LLM + LinUCB for news topic selection under bandit feedback. The extension starts with topic scores from a frozen language model and uses feedback to learn when to adjust those scores and which topics to explore. On AG News, it outperforms LinUCB and the NeuralBandit2 baseline, while the frozen LLM-only policy achieves the highest accuracy.
 
-## Repository layout
+## 2. What I changed vs. NeuralBandit
 
-```
-.
-├── README.md
-├── requirements.txt
-├── reproduction/                       # Part 1: NeuralBandit reproduction
-│   ├── neuralbandit_gcp.py             #   NB1, NB2, NB3 and Random (main neural runs)
-│   ├── neuralbandit_baselines.py       #   Banditron, LinUCB, CTS
-│   ├── neuralbandit_diagnostics.py     #   saturation / gradient diagnostics (Section 3.3)
-│   ├── plot_reproduction.py            #   Table 2, Figures 1 and 2
-│   ├── checkpoints/                    
-│   ├── baseline_checkpoints/
-│   ├── diagnostic_checkpoints/
-│   ├── logs/
-│   └── reproduction_figures/
-└── extension/                          # Part 2: LLM + LinUCB on AG News
-    ├── 01_ag_news_llm_scoring.py       #   Colab export for scoring and evaluation
-    ├── ag_news_qwen25_05b_*.csv        #   Cached Qwen scores
-    ├── ag_news_disjoint_3000_*.csv     #   Article order, scores, rewards, and summary
-    ├── ag_news_fresh_1000_*.csv        #   Held-out rewards and summary
-    ├── ag_news_*_five_shuffles_*.csv   #   Results across five article orders
-    └── ag_news_7600_cumulative_accuracy.pdf
-```
+We introduce a separate policy for text contexts. Frozen Qwen2.5-0.5B-Instruct assigns a score to each topic using one Yes/No question per topic. LLM + LinUCB ranks each action by its Qwen score plus a learned linear correction (weight 0.5) and a LinUCB uncertainty bonus (exploration coefficient 0.5). The linear learner uses 128 L2-normalized hashed text features and an intercept. After each choice, it updates only that action using the observed reward minus its frozen score as the residual target.
 
-## Setup
+- [Colab Python export](extension/01_ag_news_llm_scoring.py) and the [AG News Colab notebook](https://colab.research.google.com/drive/1R3QpJVuAMTVEzKL5VnzI0n7NPnf8gkoS) contain Qwen scoring, residual learning, baselines and evaluation.
+- [`reproduction/`](reproduction/) contains the independent Covertype implementation: `neuralbandit_gcp.py` for NB1, NB2, NB3 and Random, `neuralbandit_baselines.py` for Banditron, LinUCB and CTS, `neuralbandit_diagnostics.py` for diagnostics, and `plot_reproduction.py` for figures.
 
-Python 3.10 or newer.
+## 3. Why I expected it to help
+
+NeuralBandit learns from the rewards it receives after deployment. A pretrained language model can supply useful scores for text actions before the first reward. LinUCB uses uncertainty to guide exploration, and residual learning lets observed rewards correct the prior when it is systematically too high or too low.
+
+## 4. Setup and how to run my code
+
+Use Python 3.10 or newer. From the project directory, install the dependencies:
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
-The Covertype part runs on CPU only. The AG News scoring step needs a GPU (we used Google Colab); everything after scoring runs on CPU from the cached scores.
+AG News main result (7,600 articles)
 
-## Part 1: Reproducing the Covertype results
-
-The scripts download Covertype through scikit-learn's `fetch_covtype`. Run them from `covertype_reproduction/`:
+From the project directory, run:
 
 ```bash
-# main neural runs (NB1, NB2, NB3, Random)
+python extension/run_ag_news.py
+```
+
+In Colab, select a CPU runtime, open the project directory with `%cd`, and run `!python extension/run_ag_news.py` after installing the dependencies. The runner uses the [included Qwen score cache](extension/ag_news_qwen25_05b_yesno_test_full_n7600.csv) and loads the AG News test split from Hugging Face. It writes per-round rewards, a summary CSV with sample standard deviations, and the cumulative accuracy PDF to `ag_news_results/`. Use `--output-dir` to select a different destination.
+
+The experiment uses article-order seeds 101–105 and bandit seed 42. CPU runtime depends on the machine and dataset download. To regenerate the Qwen scores, use the linked Colab notebook with a GPU, mount Google Drive, set `project_dir` and `score_dir`, and run the model setup, Yes/No scorer and the `7,600` scoring section. Pass `--scores` to evaluate a regenerated cache.
+
+Forest Covertype reproduction (Bash, from the project directory)
+
+```bash
+cd reproduction
 ROUNDS=2500000 SEED_COUNT=10 WORKERS=32 python neuralbandit_gcp.py
-
-# conventional baselines (Banditron, LinUCB, CTS)
 ROUNDS=2500000 SEED_COUNT=10 python neuralbandit_baselines.py
-
-# diagnostics (kept separate from the main comparison)
 ROUNDS=100000 SEED_COUNT=3 python neuralbandit_diagnostics.py
-
-# tables and figures
 python plot_reproduction.py
 ```
 
-On Windows PowerShell, set the variables first, for example `$env:ROUNDS=2500000`.
+On PowerShell, set environment variables separately, for example `$env:ROUNDS = "2500000"`. The main experiments use seeds 42–51, and the diagnostics use 42–44. The full reproduction takes many hours on a laptop. We used Google Cloud machines with 32 vCPUs for neural runs and 64 vCPUs for baselines and diagnostics.
 
-- `WORKERS` sets the number of parallel processes. We ran the neural experiments on a 32-vCPU and the baselines and diagnostics on a 64-vCPU Google Cloud machine; the full runs take many hours on a laptop.
-- Runs are checkpointed per seed, so an interrupted run resumes where it stopped.
-- The scripts write to a folder named after a hash of the configuration (for example `checkpoints/323ed073f9a3a0f1/`):
+## 5. Data
 
-| Folder in this repository | Contents |
-|---|---|
-| `checkpoints/323ed073f9a3a0f1` | 2.5M rounds, seeds 42-51 |
-| `checkpoints/314d7a5babdff568` | 10k rounds, seeds 42-45 |
-| `baseline_checkpoints/0acf678e0f053221` | 2.5M rounds, seeds 42-51 |
-| `baseline_checkpoints/50833a1c8e331058` | 10k rounds, seed 42 |
-| `diagnostic_checkpoints/d88f70c52175e8d0` | 100k rounds, seeds 42-44 |
+- AG News: each article is a context. The four actions are World, Sports, Business and Sci/Tech. The environment returns 1 for a correct choice and 0 otherwise, and the policy receives only the selected action's reward. We used 100 articles for development, evaluated separately on 1,000 articles excluding that pilot, and then evaluated the full 7,600-article test split.
+- Forest Covertype: 581,012 observations, with ten continuous variables binned and one-hot encoded and 44 binary features, yielding 94 input features. The seven actions are the cover types. The reward is 1 for choosing the currently rewarded class and 0 otherwise. In the drift setting, the rewarded class rotates every 500,000 rounds.
 
-### Main settings
+## 6. Results
 
-| Parameter | Value |
-|---|---|
-| Rounds per run | 2,500,000 (drift: classes rotate every 500,000 rounds) |
-| Seeds | 42-51 |
-| Committee (NB2, NB3) | hidden width {1, 5, 25, 50, 100} × learning rate {0.01, 0.1, 1} |
-| NB1 | width 25, learning rate 0.1 |
-| Action / EXP3 exploration | 0.005 / 0.1 |
-| LinUCB α / CTS scale / Banditron exploration | 1 / 1 / 0.1 |
+AG News results on the full test split. Accuracy is the mean observed reward, expressed as a percentage.
 
-### Results (accuracy %, mean over 10 seeds; late = last 100,000 rounds)
-
-| Method | Stationary overall | Stationary late | Published late | Drift overall | Drift late |
-|---|---|---|---|---|---|
-| Random | 14.27 | 14.27 | — | 14.29 | 14.33 |
-| NB1 | 42.47 | 42.50 | — | 13.85 | 1.12 |
-| NB2 | 61.43 | 63.57 | 76 | 52.76 | 55.95 |
-| NB3 | 40.03 | 39.98 | 73 | 13.31 | 1.81 |
-| Banditron | 55.99 | 56.33 | 57 | 55.07 | 55.79 |
-| CTS | 71.43 | 71.87 | 73 | 42.35 | 65.84 |
-| LinUCB | 71.90 | 72.04 | 72 | 45.76 | 55.80 |
-
-The conventional baselines match the published values closely; NB2 and NB3 do not. See Section 3 of the paper for the diagnostics and the implementation choices that the original paper leaves unspecified.
-
-## Part 2: LLM + LinUCB on AG News
-
-This extension uses Qwen2.5-0.5B-Instruct to score the four AG News topics. LinUCB learns a correction to those scores from bandit feedback and adds an exploration bonus.
-
-### Running the experiments
-
-[01_ag_news_llm_scoring.py](extension/01_ag_news_llm_scoring.py) was exported from a Google Colab notebook. Run the relevant sections cell by cell in Colab. Mount Google Drive and set `project_dir` to your project folder. The first section uses `project_dir / "llm_scores"` for its CSVs. If you use the cached scores, copy them from `extension/` into that Drive folder and point the later `score_dir` and `results_dir` assignments there as well.
-
-The script covers:
-
-1. Qwen scoring with an initial A–D prompt and the final Yes/No prompt, which asks one question per topic. The initial prompt always returned “A” in the pilot.
-2. A 100-article development pilot comparing LLM-only, LinUCB, LLM + LinUCB, and an AG News adaptation of NB2, with experiments varying the correction weight and exploration bonus.
-3. A 1,000-article held-out evaluation across five article orders, excluding the pilot articles.
-4. A separate 3,000-article evaluation that excludes both the pilot and the original held-out sample. See the [3,000-article summary](extension/ag_news_disjoint_3000_summary.csv).
-5. A full evaluation on all 7,600 test articles across five article orders.
-
-To rerun the full-test comparison on CPU, use the [cached scores for all 7,600 articles](extension/ag_news_qwen25_05b_yesno_test_full_n7600.csv) and start at the full-test evaluation section.
-
-The full-test comparison uses 128-dimensional L2-normalized hashed text features plus an intercept, exploration α = 0.5, and correction weight w = 0.5. The article-order seeds are 101–105, and the bandit seed is 42.
-
-### Results on the full AG News test split
-
-The overall and final-window accuracies are means across five article orders. The range shows the minimum and maximum overall accuracy across those orders.
-
-| Method | Overall accuracy (%) | Range (%) | Last 1,000 rounds (%) |
+| Method | Overall accuracy (mean ± sample SD, %) | Min–max across five orders (%) | Last 1,000 rounds (%) |
 |---|---:|---:|---:|
-| LLM-only | 82.5 | 82.5–82.5 | 82.4 |
-| LinUCB | 51.7 | 51.2–52.2 | 54.8 |
-| LLM + LinUCB | 73.8 | 73.3–74.1 | 75.7 |
-| NB2 | 24.7 | 24.4–25.0 | 23.9 |
+| NeuralBandit2 (NB2) | 24.74 ± 0.29 | 24.37–25.04 | 23.86 |
+| LinUCB | 51.67 ± 0.35 | 51.24–52.18 | 54.82 |
+| LLM-only | 82.51 ± 0.00 | 82.51–82.51 | 82.38 |
+| LLM + LinUCB (ours) | 73.75 ± 0.29 | 73.29–74.09 | 75.66 |
 
-LLM-only achieved the highest overall accuracy. Adding the LLM scores to LinUCB raised overall accuracy from 51.7% to 73.8%.
+Sample standard deviations use the five article orders in the [per-round rewards CSV](extension/ag_news_7600_five_shuffles_round_rewards.csv). The original [cumulative accuracy PDF](extension/ag_news_7600_cumulative_accuracy.pdf) is also included.
 
-[Summary CSV](extension/ag_news_7600_five_shuffles_summary.csv) · [Per-round rewards](extension/ag_news_7600_five_shuffles_round_rewards.csv) · [Cumulative accuracy plot](extension/ag_news_7600_cumulative_accuracy.pdf)
+![Mean cumulative accuracy on AG News across five article orders, with min–max bands](extension/ag_news_accuracy.png)
 
+LLM + LinUCB finishes 22.1 percentage points above LinUCB. The frozen LLM-only policy finishes 8.7 points above the extension. The 1,000-article evaluation that excludes the pilot shows the same ordering.
 
-## References
+On Covertype, the stationary late-window accuracies for Banditron, CTS and LinUCB were 56.33%, 71.87% and 72.04%. Our NB2 and NB3 reached 63.57% and 39.98%, compared with the published 76% and 73%. See the [Covertype summary](reproduction/reproduction_figures/reproduction_summary.csv) and [regret curves](reproduction/reproduction_figures/reproduction_regret.png) for the reproduction results.
 
-- R. Allesiardo, R. Féraud, D. Bouneffouf. A Neural Networks Committee for the Contextual Bandit Problem. ICONIP 2014. [arXiv:1409.8191](https://arxiv.org/abs/1409.8191)
-- Covertype dataset: [UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/31/covertype)
-- AG News dataset: [fancyzhx/ag_news](https://huggingface.co/datasets/fancyzhx/ag_news)
-- Qwen2.5-0.5B-Instruct: [model card](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct)
+## 7. Limitations
+
+- On stationary AG News, online correction and exploration together lowered accuracy relative to the frozen LLM. A large uncertainty bonus can override small gaps between the LLM's top scores.
+- We tested one frozen LLM and one text representation. We used classification rewards on a stationary stream. Performance under drift or with real user feedback remains open.
+- Five shuffles reuse the same articles, so the ranges quantify sensitivity to order. The full test split includes the development pilot. The ablations used 100 articles and did not include exploration with zero correction weight.
+- The Covertype reproduction is partial. The reasons for the NB2 and NB3 gaps remain unresolved.
+
+## 8. References
+
+- Allesiardo, Féraud & Bouneffouf (2014). A Neural Networks Committee for the Contextual Bandit Problem. [arXiv:1409.8191](https://arxiv.org/abs/1409.8191)
+- Li, Chu, Langford & Schapire (2010). A Contextual-Bandit Approach to Personalized News Article Recommendation. WWW.
+- [Qwen2.5-0.5B-Instruct model card](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct)
+- [AG News dataset](https://huggingface.co/datasets/fancyzhx/ag_news)
+- [UCI Forest Covertype dataset](https://archive.ics.uci.edu/dataset/31/covertype)
